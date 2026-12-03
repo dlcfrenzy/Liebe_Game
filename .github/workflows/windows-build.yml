@@ -1,0 +1,73 @@
+
+name: Build Liebe for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  convert-tower:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Install FBX converter
+        run: sudo apt-get update && sudo apt-get install -y assimp-utils
+
+      - name: Convert tower FBX to OBJ
+        run: assimp export assets/models/WatchTower_SecondAge_Level2.fbx assets/models/StoneTower.obj -f obj
+
+      - name: Upload converted tower
+        uses: actions/upload-artifact@v4
+        with:
+          name: converted-tower
+          path: assets/models/StoneTower.*
+          if-no-files-found: error
+
+  windows-build:
+    needs: convert-tower
+    runs-on: windows-latest
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Download converted tower
+        uses: actions/download-artifact@v4
+        with:
+          name: converted-tower
+          path: assets/models
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+
+      - name: Compile
+        run: cmake --build build --config Release --parallel
+
+      - name: Assemble portable game folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/assets/models | Out-Null
+          Copy-Item build/Release/Liebe.exe dist/Liebe.exe
+          Copy-Item assets/models/* dist/assets/models/ -Recurse -Force
+          Set-Content -Path dist/README-FIRST.txt -Value @'
+          LIEBE - Windows 64-bit prototype
+
+          Run Liebe.exe. Keep the assets folder beside Liebe.exe.
+          Controls: WASD move, mouse aim, left click attack, ESC pause.
+          Level-up: press 1, 2, or 3 to choose an upgrade.
+          Main menu: ENTER to start. Game over: ENTER to restart, ESC for menu.
+          '@
+          Compress-Archive -Path dist/* -DestinationPath Liebe-Windows.zip -Force
+
+      - name: Upload Windows game
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liebe-Windows
+          path: Liebe-Windows.zip
+          if-no-files-found: error
+          
