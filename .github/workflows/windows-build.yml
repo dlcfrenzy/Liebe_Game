@@ -10,58 +10,55 @@ permissions:
   contents: read
 
 jobs:
-  convert-tower:
+  prepare:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out project
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install FBX converter
-        run: sudo apt-get update && sudo apt-get install -y assimp-utils
+      - name: Extract game project
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip assimp-utils
+          unzip -q Liebe-Source.zip -d project
 
-      - name: Convert tower FBX to OBJ
-        run: assimp export assets/models/WatchTower_SecondAge_Level2.fbx assets/models/StoneTower.obj -f obj
+      - name: Convert tower
+        run: |
+          assimp export project/assets/models/WatchTower_SecondAge_Level2.fbx project/assets/models/StoneTower.obj -f obj
 
-      - name: Upload converted tower
+      - name: Upload prepared project
         uses: actions/upload-artifact@v4
         with:
-          name: converted-tower
-          path: assets/models/StoneTower.*
-          if-no-files-found: error
+          name: prepared-project
+          path: project/
 
   windows-build:
-    needs: convert-tower
+    needs: prepare
     runs-on: windows-latest
     steps:
-      - name: Check out project
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Download converted tower
+      - name: Extract game project
+        run: |
+          Expand-Archive -Path Liebe-Source.zip -DestinationPath project -Force
+
+      - name: Download prepared tower
         uses: actions/download-artifact@v4
         with:
-          name: converted-tower
-          path: assets/models
+          name: prepared-project
+          path: project
 
-      - name: Configure
-        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+      - name: Configure game
+        run: cmake -S project -B build -A x64 -DBUILD_SHARED_LIBS=OFF
 
-      - name: Compile
+      - name: Compile game
         run: cmake --build build --config Release --parallel
 
-      - name: Assemble portable game folder
+      - name: Package game
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/assets/models | Out-Null
           Copy-Item build/Release/Liebe.exe dist/Liebe.exe
-          Copy-Item assets/models/* dist/assets/models/ -Recurse -Force
-          Set-Content -Path dist/README-FIRST.txt -Value @'
-          LIEBE - Windows 64-bit prototype
-
-          Run Liebe.exe. Keep the assets folder beside Liebe.exe.
-          Controls: WASD move, mouse aim, left click attack, ESC pause.
-          Level-up: press 1, 2, or 3 to choose an upgrade.
-          Main menu: ENTER to start. Game over: ENTER to restart, ESC for menu.
-          '@
+          Copy-Item project/assets/models/* dist/assets/models/ -Recurse -Force
           Compress-Archive -Path dist/* -DestinationPath Liebe-Windows.zip -Force
 
       - name: Upload Windows game
@@ -69,5 +66,3 @@ jobs:
         with:
           name: Liebe-Windows
           path: Liebe-Windows.zip
-          if-no-files-found: error
-          
